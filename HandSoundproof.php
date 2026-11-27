@@ -17,8 +17,8 @@
  *
  * @name        HandSoundproof
  * @main        kim\present\singleton\HandSoundproof
- * @version     1.0.0
- * @api         4.0.0
+ * @version     2.0.0
+ * @api         5.51.0
  * @description Mute the hand sounds
  *
  *   (\ /)
@@ -28,33 +28,52 @@
 
 declare(strict_types=1);
 
-namespace kim\present\singleton {
+namespace kim\present\singleton;
 
-	use pocketmine\event\Listener;
-	use pocketmine\event\server\DataPacketReceiveEvent;
-	use pocketmine\network\mcpe\protocol\LevelSoundEventPacket;
-	use pocketmine\plugin\PluginBase;
+use pocketmine\event\Listener;
+use pocketmine\event\server\DataPacketSendEvent;
+use pocketmine\network\mcpe\protocol\LevelSoundEventPacket;
+use pocketmine\network\mcpe\protocol\types\LevelSoundEvent;
+use pocketmine\plugin\PluginBase;
+use function array_filter;
+use function array_values;
+use function count;
+use function in_array;
 
-	class HandSoundproof extends PluginBase implements Listener{
-		/**
-		 * Called when the plugin is enabled
-		 */
-		public function onEnable() : void{
-			$this->getServer()->getPluginManager()->registerEvents($this, $this);
+class HandSoundproof extends PluginBase implements Listener{
+
+	/** Sound ids the server plays when a player swings at / hits something */
+	public const HAND_SOUNDS = [
+		LevelSoundEvent::ATTACK_NODAMAGE,
+		LevelSoundEvent::ATTACK_STRONG,
+	];
+
+	public static function isHandSound(string $sound) : bool{
+		return in_array($sound, self::HAND_SOUNDS, true);
+	}
+
+	public function onEnable() : void{
+		$this->getServer()->getPluginManager()->registerEvents($this, $this);
+	}
+
+	/**
+	 * The client never sends these sounds anymore (the server plays them), so they are removed from outgoing packets.
+	 *
+	 * @priority HIGHEST
+	 */
+	public function onDataPacketSend(DataPacketSendEvent $event) : void{
+		$packets = $event->getPackets();
+		$filtered = array_filter(
+			$packets,
+			static fn($packet) => !($packet instanceof LevelSoundEventPacket && self::isHandSound($packet->sound))
+		);
+		if(count($filtered) === count($packets)){
+			return;
 		}
-
-		/**
-		 * @priority HIGHEST
-		 *
-		 * @param DataPacketReceiveEvent $event
-		 */
-		public function onDataPacketReceiveEvent(DataPacketReceiveEvent $event) : void{
-			$pk = $event->getPacket();
-			if($pk instanceof LevelSoundEventPacket){
-				if($pk->sound === LevelSoundEventPacket::SOUND_ATTACK_NODAMAGE || $pk->sound === LevelSoundEventPacket::SOUND_ATTACK_STRONG){
-					$event->setCancelled(true);
-				}
-			}
+		if(count($filtered) === 0){
+			$event->cancel();
+		}else{
+			$event->setPackets(array_values($filtered));
 		}
 	}
 }

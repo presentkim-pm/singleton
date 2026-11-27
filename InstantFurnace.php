@@ -17,8 +17,8 @@
  *
  * @name        InstantFurnace
  * @main        kim\present\singleton\InstantFurnace
- * @version     1.0.0
- * @api         4.0.0
+ * @version     2.0.0
+ * @api         5.51.0
  * @description Instant furnace
  *
  *   (\ /)
@@ -28,71 +28,69 @@
 
 declare(strict_types=1);
 
-namespace kim\present\singleton {
+namespace kim\present\singleton;
 
-	use pocketmine\event\inventory\FurnaceBurnEvent;
-	use pocketmine\event\inventory\FurnaceSmeltEvent;
-	use pocketmine\event\Listener;
-	use pocketmine\plugin\PluginBase;
-	use pocketmine\tile\Furnace;
+use pocketmine\block\tile\Furnace;
+use pocketmine\event\inventory\FurnaceBurnEvent;
+use pocketmine\event\inventory\FurnaceSmeltEvent;
+use pocketmine\event\Listener;
+use pocketmine\plugin\PluginBase;
 
-	class InstantFurnace extends PluginBase implements Listener{
-		/** @var \ReflectionProperty */
-		private $burnTimeProperty, $cookTimeProperty;
+class InstantFurnace extends PluginBase implements Listener{
 
-		/**
-		 * Called when the plugin is loaded, before calling onEnable()
-		 *
-		 * @throws \ReflectionException
-		 */
-		public function onLoad() : void{
-			$reflectionClass = new \ReflectionClass(Furnace::class);
-			$this->cookTimeProperty = $reflectionClass->getProperty("cookTime");
-			$this->cookTimeProperty->setAccessible(true);
-			$this->burnTimeProperty = $reflectionClass->getProperty("burnTime");
-			$this->burnTimeProperty->setAccessible(true);
+	/** Names of the private Furnace fields this plugin drives */
+	public const FIELD_COOK_TIME = "cookTime";
+	public const FIELD_FUEL_TIME = "remainingFuelTime";
+
+	private \ReflectionProperty $cookTimeProperty;
+	private \ReflectionProperty $fuelTimeProperty;
+
+	/**
+	 * @throws \ReflectionException
+	 */
+	public function onLoad() : void{
+		$class = new \ReflectionClass(Furnace::class);
+		$this->cookTimeProperty = $class->getProperty(self::FIELD_COOK_TIME);
+		$this->fuelTimeProperty = $class->getProperty(self::FIELD_FUEL_TIME);
+	}
+
+	public function onEnable() : void{
+		$this->getServer()->getPluginManager()->registerEvents($this, $this);
+	}
+
+	/**
+	 * Fuel is being consumed: skip the cooking time but charge the fuel for it.
+	 *
+	 * @priority HIGHEST
+	 */
+	public function onFurnaceBurn(FurnaceBurnEvent $event) : void{
+		$furnace = $event->getFurnace();
+		$duration = $furnace->getFurnaceType()->getCookDurationTicks();
+		$burnTime = $event->getBurnTime();
+		if($burnTime > $duration){
+			$event->setBurnTime($burnTime - ($duration - 1));
+			//the furnace adds one tick right after this event, which completes the cook
+			$this->cookTimeProperty->setValue($furnace, $duration - 1);
 		}
+	}
 
-		/**
-		 * Called when the plugin is enabled
-		 */
-		public function onEnable() : void{
-			$this->getServer()->getPluginManager()->registerEvents($this, $this);
-		}
-
-		/**
-		 * @priority HIGHEST
-		 *
-		 * @param FurnaceBurnEvent $event
-		 */
-		public function onFurnaceBurnEvent(FurnaceBurnEvent $event) : void{
-			if(!$event->isCancelled()){
-				$burnTime = $event->getBurnTime();
-				if($burnTime > 200){
-					$furnace = $event->getFurnace();
-					$event->setBurnTime($burnTime - 199);
-					$this->cookTimeProperty->setValue($furnace, 399);
-				}
-			}
-		}
-
-		/**
-		 * @priority HIGHEST
-		 *
-		 * @param FurnaceSmeltEvent $event
-		 */
-		public function onFurnaceSmeltEvent(FurnaceSmeltEvent $event) : void{
-			if(!$event->isCancelled()){
-				$furnace = $event->getFurnace();
-				$burnTime = $this->burnTimeProperty->getValue($furnace);
-				if($burnTime > 199){
-					$this->burnTimeProperty->setValue($furnace, $burnTime - 199);
-					$this->cookTimeProperty->setValue($furnace, 399);
-				}elseif($furnace->getInventory()->getFuel()->getFuelTime() > 200){
-					$this->burnTimeProperty->setValue($furnace, 1);
-					$this->cookTimeProperty->setValue($furnace, $this->cookTimeProperty->getValue($furnace) + $burnTime);
-				}
-			}
+	/**
+	 * An item was smelted: queue the next one for the following tick while the fuel lasts.
+	 *
+	 * @priority HIGHEST
+	 */
+	public function onFurnaceSmelt(FurnaceSmeltEvent $event) : void{
+		$furnace = $event->getFurnace();
+		$duration = $furnace->getFurnaceType()->getCookDurationTicks();
+		$fuelTime = $this->fuelTimeProperty->getValue($furnace);
+		if($fuelTime > $duration - 1){
+			$this->fuelTimeProperty->setValue($furnace, $fuelTime - ($duration - 1));
+			//the furnace subtracts the duration right after this event
+			$this->cookTimeProperty->setValue($furnace, 2 * $duration - 1);
+		}elseif($furnace->getInventory()->getFuel()->getFuelTime() > $duration){
+			//out of burning fuel, but the next fuel item is enough: carry the leftover over to the next cook
+			$this->fuelTimeProperty->setValue($furnace, 1);
+			$this->cookTimeProperty->setValue($furnace, $this->cookTimeProperty->getValue($furnace) + $fuelTime);
 		}
 	}
 }

@@ -17,8 +17,8 @@
  *
  * @name        RubberBand
  * @main        kim\present\singleton\RubberBand
- * @version     1.0.0
- * @api         4.0.0
+ * @version     2.0.0
+ * @api         5.51.0
  * @description Set max players to player count + 1
  *
  *   (\ /)
@@ -28,63 +28,65 @@
 
 declare(strict_types=1);
 
-namespace kim\present\singleton {
+namespace kim\present\singleton;
 
-	use pocketmine\event\Listener;
-	use pocketmine\event\player\{PlayerJoinEvent, PlayerQuitEvent};
-	use pocketmine\plugin\PluginBase;
-	use pocketmine\Server;
+use pocketmine\event\Listener;
+use pocketmine\event\player\PlayerJoinEvent;
+use pocketmine\event\player\PlayerQuitEvent;
+use pocketmine\plugin\PluginBase;
+use pocketmine\Server;
+use function count;
 
-	class RubberBand extends PluginBase implements Listener{
-		/** @var \ReflectionProperty */
-		private $reflectionProperty;
+class RubberBand extends PluginBase implements Listener{
 
-		/**
-		 * Called when the plugin is loaded, before calling onEnable()
-		 *
-		 * @throws \ReflectionException
-		 */
-		public function onLoad() : void{
-			$reflectionClass = new \ReflectionClass(Server::class);
-			$this->reflectionProperty = $reflectionClass->getProperty("maxPlayers");
-			$this->reflectionProperty->setAccessible(true);
+	/** Name of the private Server field this plugin drives */
+	public const FIELD_MAX_PLAYERS = "maxPlayers";
+
+	private \ReflectionProperty $maxPlayersProperty;
+
+	private int $originalMaxPlayers;
+
+	/**
+	 * @throws \ReflectionException
+	 */
+	public function onLoad() : void{
+		$this->maxPlayersProperty = new \ReflectionProperty(Server::class, self::FIELD_MAX_PLAYERS);
+	}
+
+	public function onEnable() : void{
+		$this->originalMaxPlayers = $this->getServer()->getMaxPlayers();
+		$this->recalculateMaxPlayers(1);
+
+		$this->getServer()->getPluginManager()->registerEvents($this, $this);
+	}
+
+	public function onDisable() : void{
+		if(isset($this->originalMaxPlayers)){
+			$this->maxPlayersProperty->setValue($this->getServer(), $this->originalMaxPlayers);
 		}
+	}
 
-		/**
-		 * Called when the plugin is enabled
-		 */
-		public function onEnable() : void{
-			$this->recalculateMaxPlayers(1);
+	/**
+	 * @priority HIGHEST
+	 */
+	public function onPlayerJoin(PlayerJoinEvent $event) : void{
+		$this->recalculateMaxPlayers(1);
+	}
 
-			$this->getServer()->getPluginManager()->registerEvents($this, $this);
-		}
+	/**
+	 * The quitting player is still counted while this event is called.
+	 *
+	 * @priority HIGHEST
+	 */
+	public function onPlayerQuit(PlayerQuitEvent $event) : void{
+		$this->recalculateMaxPlayers(0);
+	}
 
-		/**
-		 * @priority HIGHEST
-		 *
-		 * @param PlayerJoinEvent $event
-		 */
-		public function onPlayerJoinEvent(PlayerJoinEvent $event) : void{
-			$this->recalculateMaxPlayers(1);
-		}
-
-		/**
-		 * @priority HIGHEST
-		 *
-		 * @param PlayerQuitEvent $event
-		 */
-		public function onPlayerQuitEvent(PlayerQuitEvent $event) : void{
-			$this->recalculateMaxPlayers(0);
-		}
-
-		/**
-		 * Set `Server::$maxPlayers` to `{PLAYER_COUNT} + $addition`
-		 *
-		 * @param int $addition
-		 */
-		public function recalculateMaxPlayers(int $addition) : void{
-			$server = $this->getServer();
-			$this->reflectionProperty->setValue($server, count($server->getOnlinePlayers()) + $addition);
-		}
+	/**
+	 * Set the server's max players to `{PLAYER_COUNT} + $addition`
+	 */
+	public function recalculateMaxPlayers(int $addition) : void{
+		$server = $this->getServer();
+		$this->maxPlayersProperty->setValue($server, count($server->getOnlinePlayers()) + $addition);
 	}
 }

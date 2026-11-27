@@ -17,8 +17,8 @@
  *
  * @name        InstantPickup
  * @main        kim\present\singleton\InstantPickup
- * @version     1.0.0
- * @api         4.0.0
+ * @version     2.0.0
+ * @api         5.51.0
  * @description Instant pickup
  *
  *   (\ /)
@@ -28,38 +28,36 @@
 
 declare(strict_types=1);
 
-namespace kim\present\singleton {
+namespace kim\present\singleton;
 
-	use pocketmine\event\block\BlockBreakEvent;
-	use pocketmine\event\Listener;
-	use pocketmine\inventory\InventoryHolder;
-	use pocketmine\plugin\PluginBase;
+use pocketmine\block\tile\Container;
+use pocketmine\event\block\BlockBreakEvent;
+use pocketmine\event\Listener;
+use pocketmine\plugin\PluginBase;
 
-	class InstantPickup extends PluginBase implements Listener{
+class InstantPickup extends PluginBase implements Listener{
 
-		public function onEnable() : void{
-			$this->getServer()->getPluginManager()->registerEvents($this, $this);
+	public function onEnable() : void{
+		$this->getServer()->getPluginManager()->registerEvents($this, $this);
+	}
+
+	/**
+	 * @priority HIGHEST
+	 */
+	public function onBlockBreak(BlockBreakEvent $event) : void{
+		$player = $event->getPlayer();
+		if(!$player->isSurvival()){
+			return;
 		}
 
-		/**
-		 * @priority HIGHEST
-		 *
-		 * @param BlockBreakEvent $event
-		 */
-		public function onBlockBreakEvent(BlockBreakEvent $event) : void{
-			if(!$event->isCancelled()){
-				$player = $event->getPlayer();
-				if($player->isSurvival()){
-					$inventory = $player->getInventory();
-					$event->setDrops($inventory->addItem(...$event->getDrops()));
+		$inventory = $player->getInventory();
+		$event->setDrops($inventory->addItem(...$event->getDrops()));
 
-					$tile = $player->level->getTile($event->getBlock());
-					if($tile instanceof InventoryHolder){
-						$tileInventory = $tile->getInventory();
-						$tileInventory->setContents($inventory->addItem(...$tileInventory->getContents()));
-					}
-				}
-			}
+		$tile = $player->getWorld()->getTile($event->getBlock()->getPosition());
+		if($tile instanceof Container){
+			//the real inventory, so that a double chest only gives up the broken half
+			$tileInventory = $tile->getRealInventory();
+			$tileInventory->setContents($inventory->addItem(...$tileInventory->getContents()));
 		}
 	}
 }

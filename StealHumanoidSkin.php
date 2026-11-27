@@ -16,9 +16,9 @@
  * @license     https://opensource.org/licenses/MIT MIT License
  *
  * @name        StealHumanoidSkin
- * @main        kim\present\singleton\humanoid\StealHumanoidSkin
- * @version     1.0.0
- * @api         3.0.0-ALPHA11
+ * @main        kim\present\singleton\StealHumanoidSkin
+ * @version     2.0.0
+ * @api         5.51.0
  * @description Stil humanoid's skin
  *
  *   (\ /)
@@ -28,37 +28,73 @@
 
 declare(strict_types=1);
 
-namespace kim\present\singleton\humanoid {
+namespace kim\present\singleton;
 
-	use kim\present\humanoid\event\PlayerClickHumanoidEvent;
-	use pocketmine\entity\Skin;
-	use pocketmine\event\Listener;
-	use pocketmine\plugin\PluginBase;
+use pocketmine\entity\Human;
+use pocketmine\entity\Skin;
+use pocketmine\event\entity\EntityDamageByEntityEvent;
+use pocketmine\event\Listener;
+use pocketmine\event\player\PlayerEntityInteractEvent;
+use pocketmine\player\Player;
+use pocketmine\plugin\PluginBase;
+use function bin2hex;
+use function random_bytes;
 
-	class StealHumanoidSkin extends PluginBase implements Listener{
+/**
+ * Left click a human (NPC) entity to wear its skin, right click it to wear its model.
+ */
+class StealHumanoidSkin extends PluginBase implements Listener{
 
-		public function onEnable() : void{
-			$this->getServer()->getPluginManager()->registerEvents($this, $this);
+	public function onEnable() : void{
+		$this->getServer()->getPluginManager()->registerEvents($this, $this);
+	}
+
+	/**
+	 * Skin texture of $humanoid with the cape and model of $player
+	 */
+	public static function stealTexture(Skin $player, Skin $humanoid) : Skin{
+		return new Skin(self::newSkinId(), $humanoid->getSkinData(), $player->getCapeData(), $player->getGeometryName(), $player->getGeometryData());
+	}
+
+	/**
+	 * Skin texture and cape of $player with the model of $humanoid
+	 */
+	public static function stealModel(Skin $player, Skin $humanoid) : Skin{
+		return new Skin(self::newSkinId(), $player->getSkinData(), $player->getCapeData(), $humanoid->getGeometryName(), $humanoid->getGeometryData());
+	}
+
+	private static function newSkinId() : string{
+		//a fresh id, so that clients do not reuse a cached skin
+		return "steal-" . bin2hex(random_bytes(4));
+	}
+
+	/**
+	 * A left click is an attack: it is cancelled so that the human is not hurt.
+	 *
+	 * @priority HIGHEST
+	 */
+	public function onEntityDamageByEntity(EntityDamageByEntityEvent $event) : void{
+		$player = $event->getDamager();
+		$humanoid = $event->getEntity();
+		if($player instanceof Player && $humanoid instanceof Human && !$humanoid instanceof Player){
+			$event->cancel();
+			$this->apply($player, self::stealTexture($player->getSkin(), $humanoid->getSkin()));
 		}
+	}
 
-		/**
-		 * @priority HIGHEST
-		 *
-		 * @param PlayerClickHumanoidEvent $event
-		 */
-		public function onPlayerClickHumanoidEvent(PlayerClickHumanoidEvent $event){
-			if(!$event->isCancelled()){
-				$player = $event->getPlayer();
-				$humanoid = $event->getHumanoid();
-				$skin = $player->getSkin();
-				if($event->getAction() === PlayerClickHumanoidEvent::LEFT_CLICK){
-					$skin = new Skin('humanoid', $humanoid->getSkin()->getSkinData(), $skin->getCapeData(), $skin->getGeometryName(), $skin->getGeometryData());
-				}else{
-					$skin = new Skin('humanoid', $skin->getSkinData(), $skin->getCapeData(), $humanoid->getSkin()->getGeometryName(), $humanoid->getSkin()->getGeometryData());
-				}
-				$player->setSkin($skin);
-				$player->sendSkin();
-			}
+	/**
+	 * @priority HIGHEST
+	 */
+	public function onPlayerEntityInteract(PlayerEntityInteractEvent $event) : void{
+		$player = $event->getPlayer();
+		$humanoid = $event->getEntity();
+		if($humanoid instanceof Human && !$humanoid instanceof Player){
+			$this->apply($player, self::stealModel($player->getSkin(), $humanoid->getSkin()));
 		}
+	}
+
+	private function apply(Player $player, Skin $skin) : void{
+		$player->setSkin($skin);
+		$player->sendSkin();
 	}
 }

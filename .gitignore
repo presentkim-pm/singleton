@@ -1,5 +1,14 @@
 *
-!LICENSE
 !.gitignore
-!*.php
+!.github/
+!.github/**
+!LICENSE
 !README.md
+!CHANGELOG.md
+!*.php
+!composer.json
+!composer.lock
+!phpunit.xml.dist
+!tests/
+!tests/**
+vendor/
